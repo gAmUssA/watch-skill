@@ -207,9 +207,10 @@ def main() -> int:
         )
         sampling_mode = "uniform"
 
-    # Pacing: derive scene-change timestamps from frame metadata.
+    # Pacing: derive scene-change timestamps from frame metadata. Fill frames
+    # (buckets with no cut) are not shot boundaries, so they don't count.
     if sampling_mode == "scene-change":
-        scene_times = [f["timestamp_seconds"] for f in frames]
+        scene_times = [f["timestamp_seconds"] for f in frames if f.get("source") == "scene-change"]
     else:
         scene_times = []
     pacing = compute_pacing(

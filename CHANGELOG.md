@@ -2,6 +2,13 @@
 
 All notable changes to `/watch` are documented here.
 
+## [0.4.1] — 2026-10-22 (gAmUssA/watch-skill fork)
+
+### Fixed
+- Scene-change sampling no longer leaves long gaps. The range is split into equal time buckets; each takes the cut inside it nearest its centre, and a bucket with no cut gets a frame at its centre. Before, empty buckets borrowed cuts from the nearest dense cluster: on a 15-minute screencast, 8 of 40 frames landed in 6 seconds and a 4-minute demo got none.
+- Sampling now covers the stretch after the last detected cut, up to the end of the range, and fills gaps when there are fewer cuts than the frame budget.
+- Pacing metrics ignore fill frames.
+
 ## [0.4.0] — 2026-10-04 (gAmUssA/watch-skill fork)
 
 ### Changed

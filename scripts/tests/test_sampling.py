@@ -29,9 +29,35 @@ class TestEvenlySample(unittest.TestCase):
         self.assertEqual(min(picked), cuts[0])
         self.assertEqual(max(picked), cuts[-1])
 
-    def test_returns_all_when_fewer_than_budget(self):
+    def test_keeps_sparse_cuts_and_fills_between(self):
+        # Fewer cuts than budget: every cut is kept, and the empty buckets
+        # between them get fill frames instead of leaving gaps.
         cuts = [0.0, 10.0, 20.0]
-        self.assertEqual(_evenly_sample(cuts, 10), cuts)
+        picked = _evenly_sample(cuts, 10)
+        self.assertEqual(len(picked), 10)
+        for c in cuts:
+            self.assertIn(c, picked)
+        gaps = [b - a for a, b in zip(picked, picked[1:])]
+        self.assertLessEqual(max(gaps), 4.0)
+
+    def test_dense_cluster_does_not_absorb_empty_buckets(self):
+        # Regression: a screen recording with no cuts from 140s to 270s and a
+        # burst of cuts at 268-274s. Nearest-cut snapping gave the burst
+        # several frames and the recording none.
+        cuts = [0.0, 60.0, 120.0, 135.0] + [268.0 + 0.5 * i for i in range(13)] + [400.0, 880.0]
+        picked = _evenly_sample(cuts, 40, hi=880.0)
+        self.assertEqual(len(picked), 40)
+        in_burst = [t for t in picked if 268.0 <= t <= 274.0]
+        self.assertLessEqual(len(in_burst), 1)
+        gaps = [b - a for a, b in zip(picked, picked[1:])]
+        self.assertLessEqual(max(gaps), 2 * 880.0 / 40)
+
+    def test_covers_range_after_last_cut(self):
+        # All cuts in the first minute of a 10-minute range: the rest still
+        # gets frames.
+        cuts = [0.0, 20.0, 40.0, 55.0]
+        picked = _evenly_sample(cuts, 10, hi=600.0)
+        self.assertGreater(max(picked), 500.0)
 
     def test_single_budget(self):
         self.assertEqual(_evenly_sample([5.0, 6.0, 7.0], 1), [5.0])

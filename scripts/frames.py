@@ -8,6 +8,7 @@ zooming in for detail).
 """
 from __future__ import annotations
 
+import bisect
 import json
 import os
 import shutil
@@ -244,9 +245,14 @@ def extract_scene_change(
             start_seconds=start_seconds, end_seconds=end_seconds,
         )
 
-    # Downsample evenly across the FULL set of cuts so coverage spans the whole
-    # video, not just its busiest stretch. Always keep the first and last cut.
-    selected = _evenly_sample(scene_times, max_frames)
+    # One frame per equal time bucket across the whole range: the cut nearest
+    # the bucket centre, or the centre itself when the bucket has no cut.
+    if end_seconds is not None:
+        range_end = end_seconds
+    else:
+        range_end = get_metadata(video_path)["duration_seconds"]
+    selected = _evenly_sample(scene_times, max_frames, hi=range_end)
+    cut_set = set(scene_times)
 
     # Pass 2 — EXTRACT exactly the selected timestamps as JPEGs.
     frames = _extract_at_times(
@@ -263,7 +269,7 @@ def extract_scene_change(
             "index": i,
             "timestamp_seconds": round(ts[i], 2),
             "path": str(p),
-            "source": "scene-change",
+            "source": "scene-change" if ts[i] in cut_set else "fill",
         }
         for i, p in enumerate(frames)
     ]
@@ -310,62 +316,50 @@ def _detect_scene_times(
     return out
 
 
-def _evenly_sample(values: list[float], k: int) -> list[float]:
-    """Pick k scene-change times with good coverage in *time*, not just index.
+def _evenly_sample(
+    values: list[float],
+    k: int,
+    lo: float | None = None,
+    hi: float | None = None,
+) -> list[float]:
+    """Pick k frame times with even coverage in *time*, not just index.
 
-    A naive even-index pick over the cut list over-weights a fast-cut intro
-    (100 cuts in 20s would still eat most of the budget). Instead we split the
-    timeline into k equal-duration buckets and take the cut nearest each
-    bucket's centre. This guarantees the whole runtime is represented while
-    still snapping every sample onto a real scene boundary.
+    The timeline [lo, hi] is split into k equal buckets. Each bucket takes the
+    cut inside it nearest its centre; a bucket with no cut gets a frame at its
+    centre instead. Snapping to the nearest cut anywhere made empty buckets
+    borrow cuts from the closest dense cluster, so a fast-cut stretch took
+    several frames while a long screen recording got none.
+
+    `lo`/`hi` default to the first/last cut; pass the range end as `hi` so
+    the stretch after the last cut is covered too. The first cut (opening
+    shot) is kept, and the last cut when it falls in the last bucket.
     """
-    n = len(values)
-    if n <= k:
-        return list(values)
-    if k <= 1:
+    if not values or k <= 0:
+        return []
+    if k == 1:
         return [values[0]]
 
-    lo, hi = values[0], values[-1]
+    lo = values[0] if lo is None else min(lo, values[0])
+    hi = values[-1] if hi is None else max(hi, values[-1])
     span = hi - lo
     if span <= 0:
-        # Degenerate (all cuts at same instant) — fall back to even index pick.
-        return [values[round(i * (n - 1) / (k - 1))] for i in range(k)]
+        return [values[0]]
 
+    width = span / k
     chosen: list[float] = []
-    used: set[int] = set()
     for i in range(k):
-        # Centre of bucket i in time.
-        target = lo + span * (i + 0.5) / k
-        # Nearest unused cut to that time.
-        best_j, best_d = None, None
-        for j, v in enumerate(values):
-            if j in used:
-                continue
-            d = abs(v - target)
-            if best_d is None or d < best_d:
-                best_j, best_d = j, d
-        if best_j is not None:
-            used.add(best_j)
-            chosen.append(values[best_j])
-    chosen = sorted(set(chosen))
-    # Guarantee the very first and last cuts are present (open/close shots).
-    # If adding them would exceed k, drop an interior sample to make room so the
-    # endpoints are never the ones trimmed off.
-    if values[0] not in chosen:
-        chosen.insert(0, values[0])
-    if values[-1] not in chosen:
-        chosen.append(values[-1])
-    if len(chosen) > k:
-        first, last = chosen[0], chosen[-1]
-        interior = chosen[1:-1]
-        # Evenly thin the interior down to k-2 items.
-        keep = k - 2
-        if keep <= 0:
-            return [first, last][:k]
-        m = len(interior)
-        interior = [interior[round(i * (m - 1) / (keep - 1))] for i in range(keep)] \
-            if keep > 1 else [interior[m // 2]]
-        chosen = [first] + sorted(set(interior)) + [last]
+        b_lo = lo + width * i
+        b_hi = hi if i == k - 1 else b_lo + width
+        centre = b_lo + width / 2
+        j0 = bisect.bisect_left(values, b_lo)
+        j1 = bisect.bisect_right(values, b_hi) if i == k - 1 else bisect.bisect_left(values, b_hi)
+        inside = values[j0:j1]
+        chosen.append(min(inside, key=lambda v: abs(v - centre)) if inside else centre)
+
+    if values[0] < lo + width:
+        chosen[0] = values[0]
+    if values[-1] >= hi - width:
+        chosen[-1] = values[-1]
     return chosen
 
 

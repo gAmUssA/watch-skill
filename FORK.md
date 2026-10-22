@@ -33,6 +33,7 @@ Cherry-picked with `-x`, so every commit keeps its original author and records t
 |---|---|
 | 0.4.0 | Local whisper.cpp transcription by default; Groq/OpenAI only on explicit opt-in (`--whisper groq\|openai` or `WATCH_ALLOW_API=1`). |
 | 0.4.0 | Full summary and Frame timeline report sections, adapted from [steipete/summarize](https://github.com/steipete/summarize) (MIT) without its Node runtime. |
+| 0.4.1 | Scene-change sampling fills time buckets that have no cut, so screencasts and long demos keep even frame coverage. |
 
 ## Not adopted (yet)
 
