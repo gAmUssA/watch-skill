@@ -2,6 +2,11 @@
 
 All notable changes to `/watch` are documented here.
 
+## [0.4.2] — 2026-12-22 (gAmUssA/watch-skill fork)
+
+### Fixed
+- Uniform frame sampling labelled each frame half a sampling period too early. ffmpeg's `fps` filter defaults to `round=near`, which emits the source frame from just under (k+0.5)/fps for output frame k, while the label said k/fps: on a 9-minute video sampled every 13.5 s, every label ran about 6.7 s early. Extraction now uses `round=up`, so frame k shows the video at k/fps. This covers the hook microscope's 2 fps frames too; scene-change frames were already exact.
+
 ## [0.4.1] — 2026-10-22 (gAmUssA/watch-skill fork)
 
 ### Fixed
