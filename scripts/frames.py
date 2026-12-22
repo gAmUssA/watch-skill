@@ -170,7 +170,10 @@ def extract(
 
     cmd += [
         "-i", str(Path(video_path).resolve()),
-        "-vf", f"fps={fps},scale={resolution}:-2",
+        # round=up: output frame k is the source frame at k/fps, matching the
+        # timestamp label below. The default (round=near) emits the frame from
+        # just under (k+0.5)/fps, so every label ran half a period early.
+        "-vf", f"fps={fps}:round=up,scale={resolution}:-2",
         "-frames:v", str(max_frames),
         "-q:v", "4",
         output_pattern,

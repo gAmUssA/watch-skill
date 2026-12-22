@@ -118,3 +118,47 @@ class TestFrontmatterQuoting(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestUniformFrameLabelsMatchContent(unittest.TestCase):
+    """fps filter's default round=near shows (k+0.5)/fps under a k/fps label."""
+
+    RATE = 4  # source fps; the frame at time t has gray level t * RATE
+
+    def setUp(self):
+        if shutil.which("ffmpeg") is None:
+            self.skipTest("ffmpeg not available")
+        self.tmp = Path(tempfile.mkdtemp(prefix="watch-ts-test-"))
+        self.video = self.tmp / "ramp.mkv"
+        import subprocess
+        subprocess.run([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i",
+            f"nullsrc=s=64x64:r={self.RATE}:d=60,format=gray,geq=lum='N'",
+            "-c:v", "ffv1", str(self.video),
+        ], check=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _seconds_shown(self, jpg: str) -> float:
+        import subprocess
+        raw = subprocess.run([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", jpg,
+            "-vf", "format=gray,crop=1:1:iw/2:ih/2", "-f", "rawvideo", "-",
+        ], check=True, capture_output=True).stdout
+        return raw[0] / self.RATE
+
+    def _check(self, start=None):
+        out = frames.extract(str(self.video), self.tmp / "f", fps=0.1,
+                             max_frames=6, start_seconds=start)
+        self.assertGreaterEqual(len(out), 3)
+        for f in out:
+            self.assertAlmostEqual(self._seconds_shown(f["path"]),
+                                   f["timestamp_seconds"], delta=1.0, msg=f)
+
+    def test_labels_match_shown_time(self):
+        self._check()
+
+    def test_labels_match_shown_time_with_start_offset(self):
+        self._check(start=12.0)
